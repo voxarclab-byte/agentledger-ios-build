@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentLedger</title>
+  <style>
+    body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
+    header { display: flex; align-items: center; gap: 12px; padding: 20px; }
+    img { width: 40px; height: 40px; }
+    main { padding: 0 20px 32px; }
+    h1 { font-size: 22px; margin: 0; }
+    p { color: #64748b; line-height: 1.5; }
+    button, a.btn { display: inline-flex; height: 36px; align-items: center; padding: 0 14px; border-radius: 8px; background: #1e5bd8; color: #fff; border: 0; font-weight: 600; text-decoration: none; }
+    li { margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="logo-mark.svg" alt="">
+    <h1>AgentLedger</h1>
+  </header>
+  <main>
+    <p id="status">Saved plans stay on this device when the live ledger is unreachable.</p>
+    <p><a class="btn" id="open" href="#">Open live ledger</a></p>
+    <ul id="plans"></ul>
+  </main>
+  <script src="config.js"></script>
+  <script>
+    const url = (window.AGENTLEDGER_SERVER_URL || "").replace(/\/$/, "");
+    const open = document.getElementById("open");
+    open.href = url || "#";
+    if (!url) open.style.display = "none";
+    async function load() {
+      const cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.Preferences) {
+        const index = await cap.Plugins.Preferences.get({ key: "plan-index" });
+        const ids = index.value ? JSON.parse(index.value) : [];
+        const list = document.getElementById("plans");
+        for (const id of ids) {
+          const row = await cap.Plugins.Preferences.get({ key: "plan:" + id });
+          if (!row.value) continue;
+          const plan = JSON.parse(row.value);
+          const li = document.createElement("li");
+          li.textContent = plan.title;
+          list.appendChild(li);
+        }
+        if (!ids.length) document.getElementById("status").textContent = "No plans saved on this device yet. Open the live ledger and view a plan.";
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

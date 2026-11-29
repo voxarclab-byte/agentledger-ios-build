@@ -1,0 +1,5 @@
+node_modules/
+ios/App/build/
+*.p8
+*.ipa
+*.xcarchive

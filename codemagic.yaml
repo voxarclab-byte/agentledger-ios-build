@@ -1,0 +1,36 @@
+# Fallback: Codemagic (account voxarclab@gmail.com already has the
+# "Voxarc ASC API Key" integration and the voxarc_dist certificate).
+workflows:
+  ios-appstore:
+    name: AgentLedger iOS App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events: []
+    integrations:
+      app_store_connect: Voxarc ASC API Key
+    environment:
+      xcode: latest
+      node: 22
+      vars:
+        CAPACITOR_SERVER_URL: https://agentledger-app.vercel.app
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: io.voxarc.agentledger
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci --no-audit --no-fund
+      - name: Sync Capacitor iOS
+        script: npx cap sync ios
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Build the App Store IPA
+        script: xcode-project build-ipa --project "$CM_BUILD_DIR/ios/App/App.xcodeproj" --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
