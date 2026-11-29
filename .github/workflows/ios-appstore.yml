@@ -1,0 +1,86 @@
+name: iOS App Store build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CAPACITOR_SERVER_URL: https://agentledger-app.vercel.app
+      ASC_KEY_ID: 56BD5FMF5Y
+      ASC_ISSUER_ID: a782415e-b81e-4820-b1b1-2368f3e487a2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+      - name: Install signing assets
+        env:
+          DIST_P12: ${{ secrets.DIST_P12 }}
+          DIST_P12_PASSWORD: ${{ secrets.DIST_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.PROFILE_B64 }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          KC=$RUNNER_TEMP/build.keychain-db
+          KCPW=$(openssl rand -hex 12)
+          echo "$DIST_P12" | base64 --decode > $RUNNER_TEMP/dist.p12
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import $RUNNER_TEMP/dist.p12 -P "$DIST_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/c650b7a7-cb52-4d22-a654-5349f00b6d18.mobileprovision
+          mkdir -p ~/private_keys
+          echo "$ASC_KEY_P8" | base64 --decode > ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          rm -f $RUNNER_TEMP/dist.p12
+      - name: Install npm dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/App.xcarchive \
+            MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=${BUILD_NUMBER:-1} \
+            archive | tee $RUNNER_TEMP/archive.log | grep -E "error:|warning: .*sign|ARCHIVE|BUILD" || true
+          test -d $RUNNER_TEMP/App.xcarchive || (tail -200 $RUNNER_TEMP/archive.log; exit 1)
+        env:
+          BUILD_NUMBER: ${{ vars.BUILD_NUMBER }}
+      - name: Export IPA
+        run: |
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/App.xcarchive \
+            -exportOptionsPlist ci/ExportOptions.plist -exportPath $RUNNER_TEMP/export
+          ls -la $RUNNER_TEMP/export
+          /usr/libexec/PlistBuddy -c Print $RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist | grep -E "CFBundle(ShortVersionString|Version|Identifier)|ITSAppUses"
+      - name: Upload to App Store Connect
+        run: |
+          xcrun altool --upload-app -f $RUNNER_TEMP/export/App.ipa -t ios \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --output-format normal
+      - name: Keep IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentledger-ios
+          path: |
+            ${{ runner.temp }}/export/*.ipa
+            ${{ runner.temp }}/archive.log
+          if-no-files-found: ignore
+      - name: Clean up secrets
+        if: always()
+        run: |
+          rm -rf ~/private_keys
+          security delete-keychain $RUNNER_TEMP/build.keychain-db || true
