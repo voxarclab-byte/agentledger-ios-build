@@ -5,7 +5,7 @@ const appId = process.env.AGENTLEDGER_APP_ID || "io.voxarc.agentledger";
 
 const config: CapacitorConfig = {
   appId,
-  appName: "AgentLedger",
+  appName: "Inferix",
   webDir: "mobile/www",
   server: serverUrl
     ? { url: serverUrl, cleartext: serverUrl.startsWith("http://"), androidScheme: "https", errorPath: "index.html" }
